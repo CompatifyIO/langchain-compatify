@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "langchain-compatify"
+version = "0.1.0"
+description = "LangChain tool that checks whether an accessory, part or refill works with a device or appliance."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Compatify", email = "hello@compatify.io" }]
+keywords = ["langchain", "compatify", "compatibility", "accessories", "ecommerce", "shopping", "ai-agents"]
+dependencies = ["langchain-core>=1.0,<2", "requests>=2.31,<3"]
+
+[project.urls]
+Homepage = "https://compatify.io"
+Documentation = "https://github.com/CompatifyIO/langchain-compatify"
+Repository = "https://github.com/CompatifyIO/langchain-compatify"
+
+[tool.hatch.build.targets.wheel]
+packages = ["langchain_compatify"]
