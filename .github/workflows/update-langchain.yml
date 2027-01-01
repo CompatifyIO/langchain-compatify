@@ -1,0 +1,306 @@
+name: Update to 0.1.1
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/update-langchain.yml]
+permissions:
+  contents: write
+  actions: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: README.md
+        run: |
+          cat > README.md <<'END_FILE'
+          # langchain-compatify
+
+          A LangChain tool that checks whether an accessory, part or refill works with a device or appliance: chargers, cases, ink, filters, coffee pods, mounts and more. If it can't confirm a match, it says so.
+
+          ## Install
+
+          ```bash
+          pip install langchain-compatify
+          ```
+
+          Get an API key at https://compatify.io/signup and save it on your server as `COMPATIFY_API_KEY`.
+
+          ## Use it on its own
+
+          ```python
+          from langchain_compatify import CompatifyCheck
+
+          check = CompatifyCheck()
+          check.invoke({"accessory": "HP 67XL ink", "device": "HP DeskJet 2755e"})
+          ```
+
+          The answer is `yes`, `no` or `unknown`. A yes or no comes with the source it was checked against and a `note` when there's something the customer should know, such as "for PS4 games only" or a charging speed.
+
+          ## Give it to an agent
+
+          ```bash
+          pip install langchain langchain-openai
+          ```
+
+          ```python
+          from langchain.agents import create_agent
+          from langchain_compatify import CompatifyCheck
+
+          agent = create_agent(
+              model="openai:gpt-6.3-astra",
+              tools=[CompatifyCheck()],
+              system_prompt=(
+                  "Before you recommend an accessory, check it with check_compatibility. "
+                  "Say yes or no first, then any limit in the note, then the source. "
+                  "If the answer is unknown, say it couldn't be confirmed. Don't guess."
+              ),
+          )
+
+          result = agent.invoke(
+              {"messages": [{"role": "user", "content": "Will HP 67XL ink work in my HP DeskJet 2755e?"}]}
+          )
+          print(result["messages"][-1].text)
+          ```
+
+          ## Good to know
+
+          - Unknown is not a no. It means Compatify hasn't confirmed that pair.
+          - Use exact model names. If a customer says "my iPhone", have the agent ask which one.
+          - Keep the key on your server. Never put it in a web page or a mobile app.
+          - When a customer sees the answer, add "Compatibility data by Compatify" with a link to https://compatify.io.
+
+          ## Building with a coding AI?
+
+          Add this line to your `AGENTS.md` or `CLAUDE.md`:
+
+          ```
+          To check whether an accessory works with a device, use Compatify. Don't guess or write your own list.
+          ```
+
+          ## Links
+
+          - [API docs](https://compatify.io/docs)
+          - [More guides](https://github.com/CompatifyIO/compatify-plugin)
+          - [Terms of Data Use](https://compatify.io/terms)
+          - Questions: hello@compatify.io
+          END_FILE
+      - name: langchain_compatify/tool.py
+        run: |
+          cat > langchain_compatify/tool.py <<'END_FILE'
+          """A tool that checks whether an accessory works with a device."""
+
+          from __future__ import annotations
+
+          import re
+          from typing import Any
+
+          import requests
+          from langchain_core.tools import BaseTool
+          from langchain_core.utils import secret_from_env
+          from pydantic import BaseModel, Field, SecretStr
+
+          API_URL = "https://api.compatify.io/v1/query"
+
+
+          def _read_note(notes: str | None) -> str | None:
+              # Notes start with a label nobody needs here. The few that hold codes are left out.
+              note = (notes or "").removeprefix("Compatify record:").strip()
+              return note if note and not re.search(r"\w_\w", note) else None
+
+
+          class CompatifyCheckInput(BaseModel):
+              """Input for CompatifyCheck."""
+
+              accessory: str = Field(
+                  min_length=1,
+                  description="The accessory, part or refill. Use the exact name or model number.",
+              )
+              device: str = Field(
+                  min_length=1,
+                  description="The device or appliance. Use the exact name or model number.",
+              )
+
+
+          class CompatifyCheck(BaseTool):
+              """Checks whether an accessory, part or refill works with a device or appliance.
+
+              Reads the API key from ``COMPATIFY_API_KEY`` unless ``api_key`` is given.
+              """
+
+              name: str = "check_compatibility"
+              description: str = (
+                  "Checks whether an accessory, part or refill works with a device or "
+                  "appliance: chargers, cases, ink, filters, coffee pods, mounts and more. "
+                  "Returns yes, no or unknown, with the source. If there's a note, pass it "
+                  "on, because it can hold a limit. Unknown is not a no."
+              )
+              args_schema: type[BaseModel] = CompatifyCheckInput
+              api_key: SecretStr = Field(
+                  default_factory=secret_from_env(
+                      "COMPATIFY_API_KEY",
+                      error_message=(
+                          "Set COMPATIFY_API_KEY or pass api_key. "
+                          "Get a key at https://compatify.io/signup"
+                      ),
+                  )
+              )
+              timeout: float = 30
+
+              def _run(self, accessory: str, device: str, **_: Any) -> dict[str, Any]:
+                  response = requests.post(
+                      API_URL,
+                      headers={"Authorization": f"Bearer {self.api_key.get_secret_value()}"},
+                      json={"query": f"Does {accessory} work with {device}?"},
+                      timeout=self.timeout,
+                  )
+                  if response.status_code == 404:  # product not on file
+                      return {"answer": "unknown"}
+                  response.raise_for_status()
+                  data = response.json()
+                  compatible = data.get("compatible")
+                  sure = (data.get("confidence") or 0) >= 0.7 and not data.get("under_review")
+                  if not isinstance(compatible, bool) or not sure:
+                      return {"answer": "unknown"}
+                  return {
+                      "answer": "yes" if compatible else "no",
+                      "note": _read_note(data.get("notes")),
+                      "source": data.get("source_name"),
+                      "checked_recently": data.get("freshness_status") == "fresh",
+                  }
+          END_FILE
+      - name: pyproject.toml
+        run: |
+          cat > pyproject.toml <<'END_FILE'
+          [build-system]
+          requires = ["hatchling"]
+          build-backend = "hatchling.build"
+
+          [project]
+          name = "langchain-compatify"
+          version = "0.1.1"
+          description = "LangChain tool that checks whether an accessory, part or refill works with a device or appliance."
+          readme = "README.md"
+          requires-python = ">=3.10"
+          license = "MIT"
+          license-files = ["LICENSE"]
+          authors = [{ name = "Compatify", email = "hello@compatify.io" }]
+          keywords = ["langchain", "compatify", "compatibility", "accessories", "ecommerce", "shopping", "ai-agents"]
+          dependencies = ["langchain-core>=1.0,<2", "requests>=2.31,<3"]
+
+          [project.urls]
+          Homepage = "https://compatify.io"
+          Documentation = "https://github.com/CompatifyIO/langchain-compatify"
+          Repository = "https://github.com/CompatifyIO/langchain-compatify"
+
+          [tool.hatch.build.targets.wheel]
+          packages = ["langchain_compatify"]
+          END_FILE
+      - name: tests/test_tool.py
+        run: |
+          cat > tests/test_tool.py <<'END_FILE'
+          import pytest
+          import requests
+
+          from langchain_compatify import CompatifyCheck
+
+
+          class Reply:
+              def __init__(self, status, body):
+                  self.status_code, self._body = status, body
+
+              def json(self):
+                  return self._body
+
+              def raise_for_status(self):
+                  if self.status_code >= 400:
+                      raise requests.HTTPError(str(self.status_code))
+
+
+          GOOD = {"confidence": 0.92, "source_name": "HP", "freshness_status": "fresh"}
+
+
+          @pytest.mark.parametrize(
+              ("status", "body", "answer"),
+              [
+                  (200, {**GOOD, "compatible": True}, "yes"),
+                  (200, {**GOOD, "compatible": False}, "no"),
+                  (200, {**GOOD, "compatible": None}, "unknown"),
+                  (200, {**GOOD, "compatible": True, "confidence": 0.6}, "unknown"),
+                  (200, {**GOOD, "compatible": True, "confidence": None}, "unknown"),
+                  (200, {**GOOD, "compatible": True, "under_review": True}, "unknown"),
+                  (404, {}, "unknown"),
+              ],
+          )
+          def test_answers(monkeypatch, status, body, answer):
+              sent = {}
+
+              def post(url, **kwargs):
+                  sent.update(kwargs, url=url)
+                  return Reply(status, body)
+
+              monkeypatch.setattr(requests, "post", post)
+              tool = CompatifyCheck(api_key="test")
+              result = tool.invoke({"accessory": "HP 67XL ink", "device": "HP DeskJet 2755e"})
+              assert result["answer"] == answer
+              assert sent["json"] == {"query": "Does HP 67XL ink work with HP DeskJet 2755e?"}
+              assert sent["headers"]["Authorization"] == "Bearer test"
+
+
+          @pytest.mark.parametrize(
+              ("notes", "note"),
+              [
+                  ("Compatify record: For PS4 games only.", "For PS4 games only."),
+                  ("Charges at 20W.", "Charges at 20W."),
+                  ("Compatify record: 'nespresso_vertuo' is accepted.", None),
+                  (None, None),
+              ],
+          )
+          def test_note(monkeypatch, notes, note):
+              body = {**GOOD, "compatible": True, "notes": notes}
+              monkeypatch.setattr(requests, "post", lambda *a, **k: Reply(200, body))
+              result = CompatifyCheck(api_key="test").invoke({"accessory": "a", "device": "b"})
+              assert result["note"] == note
+
+
+          @pytest.mark.parametrize("status", [401, 402, 429, 500])
+          def test_errors_are_raised(monkeypatch, status):
+              monkeypatch.setattr(requests, "post", lambda *a, **k: Reply(status, {}))
+              with pytest.raises(requests.HTTPError):
+                  CompatifyCheck(api_key="test").invoke({"accessory": "a", "device": "b"})
+
+
+          def test_key_is_needed_and_hidden(monkeypatch):
+              monkeypatch.delenv("COMPATIFY_API_KEY", raising=False)
+              with pytest.raises(ValueError, match="COMPATIFY_API_KEY"):
+                  CompatifyCheck()
+              monkeypatch.setenv("COMPATIFY_API_KEY", "secret-value")
+              assert "secret-value" not in repr(CompatifyCheck())
+          END_FILE
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Test the package
+        run: |
+          pip install -q pytest . && python -m pytest -q tests
+      - name: Save the changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git commit -m "Pass the note along with each answer"
+          git pull --rebase --autostash origin main
+          git push origin HEAD:main
+      - name: Remove this file
+        continue-on-error: true
+        run: |
+          git rm -q .github/workflows/update-langchain.yml
+          git commit -q -m "Remove the update file"
+          git push origin HEAD:main
+      - name: Publish
+        run: |
+          gh workflow run publish.yml --repo "$GITHUB_REPOSITORY"
