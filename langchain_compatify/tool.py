@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import requests
@@ -10,6 +11,12 @@ from langchain_core.utils import secret_from_env
 from pydantic import BaseModel, Field, SecretStr
 
 API_URL = "https://api.compatify.io/v1/query"
+
+
+def _read_note(notes: str | None) -> str | None:
+    # Notes start with a label nobody needs here. The few that hold codes are left out.
+    note = (notes or "").removeprefix("Compatify record:").strip()
+    return note if note and not re.search(r"\w_\w", note) else None
 
 
 class CompatifyCheckInput(BaseModel):
@@ -35,7 +42,8 @@ class CompatifyCheck(BaseTool):
     description: str = (
         "Checks whether an accessory, part or refill works with a device or "
         "appliance: chargers, cases, ink, filters, coffee pods, mounts and more. "
-        "Returns yes, no or unknown, with the source. Unknown is not a no."
+        "Returns yes, no or unknown, with the source. If there's a note, pass it "
+        "on, because it can hold a limit. Unknown is not a no."
     )
     args_schema: type[BaseModel] = CompatifyCheckInput
     api_key: SecretStr = Field(
@@ -66,6 +74,7 @@ class CompatifyCheck(BaseTool):
             return {"answer": "unknown"}
         return {
             "answer": "yes" if compatible else "no",
+            "note": _read_note(data.get("notes")),
             "source": data.get("source_name"),
             "checked_recently": data.get("freshness_status") == "fresh",
         }

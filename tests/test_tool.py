@@ -46,6 +46,22 @@ def test_answers(monkeypatch, status, body, answer):
     assert sent["headers"]["Authorization"] == "Bearer test"
 
 
+@pytest.mark.parametrize(
+    ("notes", "note"),
+    [
+        ("Compatify record: For PS4 games only.", "For PS4 games only."),
+        ("Charges at 20W.", "Charges at 20W."),
+        ("Compatify record: 'nespresso_vertuo' is accepted.", None),
+        (None, None),
+    ],
+)
+def test_note(monkeypatch, notes, note):
+    body = {**GOOD, "compatible": True, "notes": notes}
+    monkeypatch.setattr(requests, "post", lambda *a, **k: Reply(200, body))
+    result = CompatifyCheck(api_key="test").invoke({"accessory": "a", "device": "b"})
+    assert result["note"] == note
+
+
 @pytest.mark.parametrize("status", [401, 402, 429, 500])
 def test_errors_are_raised(monkeypatch, status):
     monkeypatch.setattr(requests, "post", lambda *a, **k: Reply(status, {}))

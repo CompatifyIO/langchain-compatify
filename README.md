@@ -19,7 +19,7 @@ check = CompatifyCheck()
 check.invoke({"accessory": "HP 67XL ink", "device": "HP DeskJet 2755e"})
 ```
 
-The answer is `yes`, `no` or `unknown`. A yes or no comes with the source it was checked against.
+The answer is `yes`, `no` or `unknown`. A yes or no comes with the source it was checked against and a `note` when there's something the customer should know, such as "for PS4 games only" or a charging speed.
 
 ## Give it to an agent
 
@@ -36,7 +36,7 @@ agent = create_agent(
     tools=[CompatifyCheck()],
     system_prompt=(
         "Before you recommend an accessory, check it with check_compatibility. "
-        "Say yes or no first, then name the source. "
+        "Say yes or no first, then any limit in the note, then the source. "
         "If the answer is unknown, say it couldn't be confirmed. Don't guess."
     ),
 )

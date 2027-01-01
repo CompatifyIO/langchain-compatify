@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "langchain-compatify"
-version = "0.1.0"
+version = "0.1.1"
 description = "LangChain tool that checks whether an accessory, part or refill works with a device or appliance."
 readme = "README.md"
 requires-python = ">=3.10"
